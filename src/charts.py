@@ -21,7 +21,6 @@ GRADIENT = [
     "#ff7800",
 ]
 
-
 def history_chart(store, player_ids, image_format: str = "svg"):
     
     if image_format not in {"svg", "png"}: raise DomainError("Format must be .svg or .png")

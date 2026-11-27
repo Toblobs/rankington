@@ -1,8 +1,9 @@
-# src > cli.py // @toblobs // 30.10.26
+# src > cli.py // @toblobs // 27.11.26
 # for (rankington)
 
 import argparse
 import json
+import os
 from pathlib import Path
 
 from .core import Store, DomainError
@@ -21,34 +22,54 @@ def main():
     imp = sub.add_parser("import")
     imp.add_argument("week")
     imp.add_argument("csv", type = Path)
+    
     imp.add_argument("--preview", action = "store_true")
     imp.add_argument("--replace", action = "store_true")
+    imp.add_argument("--expected-revision", type = int)
     
     rerate = sub.add_parser("rerate")
     rerate.add_argument("--preview", action = "store_true")
     
-    sub.add_parser("leaderboard")
+    replay = sub.add_parser('rerate')
+    replay.add_argument('--preview', action = 'store_true')
     
-    backup = sub.add_parser("backup")
-    backup.add_argument("destination")
+    replay.add_argument('--model-id')
+    replay.add_argument('--expected-revision', type = int)
+    
+    board = sub.add_parser('leaderboard')
+    board.add_argument('--format',choices = ['doubles', 'singles'], default = 'doubles')
+    
+    board.add_argument('--week')
+    board.add_argument('--sort', choices = ['competition', 'skill'], default = 'competition')
+    
+    backup = sub.add_parser('backup')
+    backup.add_argument('destination')
     
     args = parser.parse_args()
     db = Store(args.db)
     
     try:
-        if args.command == "add-players": result = [db.create_player(name) for name in args.names]
         
-        elif args.command == "import": result = db.import_week(args.week, args.csv.read_text(encoding = "utf-8-sig"), preview = args.preview, replace = args.replace)
-        elif args.command == "rerate": result = db.rerate(preview = args.preview)
+        db = Store(args.db)
         
-        elif args.command == "backup":
-            db.backup(args.destination)
-            result = {"saved": args.destination}
+        if args.command == 'add-players': result = [db.create_player(n, actor = 'cli') for n in args.names]
         
-        else: result = db.leaderboard()
+        elif args.command == 'import': result = db.import_week(args.week, args.csv.read_text(encoding = 'utf-8-sig'), args.preview, args.replace, actor = 'cli', expected_revision = args.expected_revision)
+        
+        elif args.command == 'rerate':
+            if not args.preview and args.expected_revision is None: raise DomainError('Use --preview first, then --expected-revision from the result')
+            result = db.rerate(args.preview, args.model_id, args.expected_revision, 'cli')
+        
+        elif args.command == 'backup': result = db.backup(args.destination)
+        
+        elif args.command == 'models': result = db.models()
+        
+        elif args.command == 'runs': result = db.runs()
+        
+        else: result = db.leaderboard(args.week, args.format, args.sort)
         
         print(json.dumps(result, indent = 2))
         
-    except DomainError as exc: parser.exit(1, f"Error: {exc}\n")
+    except DomainError as exc: parser.exit(1, f'Error: {exc}\n')
 
 if __name__ == "__main__": main()

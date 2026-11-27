@@ -13,11 +13,7 @@ Jump to a section:
 - [See the Elo formulae](#elo-formulae) and [understand score margins](#margins)
 - [See credits and references](#credits-and-references)
 
-## Current Spreadsheet Image
-
-![Week 3 leaderboard](assets/week3-spreadsheet.png)
-
-> Last updated `06.11.26` by `@toblobs`.
+> For version `0.2.0`. Last updated `26.11.26` by `@toblobs`.
 
 ## Quick Start
 
@@ -122,7 +118,7 @@ Creating the FastAPI app object alone does not initialise the database - startin
 
 All `POST` and `PUT` routes require the header `X-API-Key: YOUR_SECRET`. If the server's admin key is not configured, protected requests fail with `503`. A missing or incorrect client key returns `401`.
 
-Reads are unauthenticated. `/matches` supports `limit` (1–1000, default 100) and `offset` for pagination.
+Reads are unauthenticated. `/matches` supports `limit` (1-1000, default 100) and `offset` for pagination.
 
 In a leaderboard response, `games`, `wins`, `losses`, `points_for`, and `points_against` describe the selected or latest week. `total_games` is cumulative. Players with fewer than 20 games are labelled `provisional`; this is a label, not a statistical confidence interval or a different rating formula.
 
@@ -147,7 +143,7 @@ W1-003,Blair,Harper,Drew,George,9,11
 - Names are matched without regard to case, surrounding whitespace, or repeated whitespace. Players must already be registered.
 - Every row requires four **distinct** players.
 - Use the Monday date for the week, even if you play on another day. New weeks must be imported chronologically.
-- Scores must be integers. Games are first to 11, with a two-point winning margin required and no upper score cap. Ties, unfinished scores such as 11–10, and impossible endings such as 14–10 are rejected.
+- Scores must be integers. Games are first to 11, with a two-point winning margin required and no upper score cap. Ties, unfinished scores such as 11-10, and impossible endings such as 14-10 are rejected.
 
 Typically, you will upload the **complete** results for one week.
 There are limits of 2 MiB and 10k matches per upload. Empty lines are ignored.
@@ -239,22 +235,22 @@ There is currently no inactivity decay. Missing a week leaves a player's rating 
 
 ### Margins
 
-The smallest valid final margin is two, and the largest is eleven. A linear scale assigns a two-point win, such as 11–9, a multiplier of **1×**, and an 11–0 win a multiplier of **2×**.
+The smallest valid final margin is two, and the largest is eleven. A linear scale assigns a two-point win, such as 11-9, a multiplier of **1×**, and an 11-0 win a multiplier of **2×**.
 
 | Result | Margin | Multiplier | Each winner's gain at equal opening team ratings |
 |---|---:|---:|---:|
-| 11–9 | 2 | 1.000 | 16.00 |
-| 12–10 | 2 | 1.000 | 16.00 |
-| 14–12 | 2 | 1.000 | 16.00 |
-| 11–8 | 3 | 1.111 | 17.78 |
-| 11–7 | 4 | 1.222 | 19.56 |
-| 11–5 | 6 | 1.444 | 23.11 |
-| 11–3 | 8 | 1.667 | 26.67 |
-| 11–0 | 11 | 2.000 | 32.00 |
+| 11-9 | 2 | 1.000 | 16.00 |
+| 12-10 | 2 | 1.000 | 16.00 |
+| 14-12 | 2 | 1.000 | 16.00 |
+| 11-8 | 3 | 1.111 | 17.78 |
+| 11-7 | 4 | 1.222 | 19.56 |
+| 11-5 | 6 | 1.444 | 23.11 |
+| 11-3 | 8 | 1.667 | 26.67 |
+| 11-0 | 11 | 2.000 | 32.00 |
 
 Each losing player loses the same amount that each winning player gains.
 
-The final score margin controls the multiplier. A 14–12 win receives the same multiplier as an 11–9 win, so going to deuce does not itself earn extra credit.
+The final score margin controls the multiplier. A 14-12 win receives the same multiplier as an 11-9 win, so going to deuce does not itself earn extra credit.
 
 The legacy win/loss model uses a multiplier of 1 for every game. The current score-margin model uses the formula above.
 

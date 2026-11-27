@@ -1,0 +1,11 @@
+MatchID,Player1,Player2,Player3,Player4,Team1Score,Team2Score
+W4-M1,Dev,Evan,Charles,Louis,11,5
+W4-M2,Dev,Evan,Kipras,Louis,11,6
+W4-M3,Kipras,Charles,Evan,Dev,5,11
+W4-M4,Kipras,Charles,Louis,Dev,2,11
+W4-M5,Charles,Dev,Louis,Evan,6,11
+W4-M6,Louis,Evan,Kipras,Dev,11,8
+W4-M7,Charles,Louis,Evan,Kipras,11,9
+W4-M8,Charles,Dev,Evan,Kipras,9,11
+W4-M9,Louis,Kipras,Dev,Charles,11,7
+W4-M10,Evan,Charles,Louis,Kipras,7,11

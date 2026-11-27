@@ -3,12 +3,16 @@
 
 import itertools
 import random
+import uuid
+import math
 from collections import Counter
 from functools import lru_cache
+from datetime import datetime, timezone
 
-from .core import DomainError, expected
+from .core import DomainError, expected, ensure_format
+from .models import probability
 
-def schedule(store, player_ids: list, mode: str = "balanced", rounds = 12, seed = 0) -> dict:
+def schedule(store, player_ids: list, mode: str = "balanced", rounds = 7, seed = 0, format = "doubles", courts = 1) -> dict:
     
     """
     Attempts to schedule matches for a future session.
@@ -37,119 +41,130 @@ def schedule(store, player_ids: list, mode: str = "balanced", rounds = 12, seed 
     ------
     `DomainError` if there is an issue with scheduling.
     """
+    
+    ensure_format(format)
+    size = 4 if format == "doubles" else 2
             
-    if not 4 <= len(player_ids) <= 24 or len(set(player_ids)) != len(player_ids): raise DomainError("Select 4–24 distinct player IDs")
+    if not size <= len(player_ids) <= 24 or len(set(player_ids)) != len(player_ids): raise DomainError("Select 4-24 distinct player IDs")
     if mode not in {"balanced", "matchmaking", "round-robin"}: raise DomainError("Unknown scheduling mode")
     if not 1 <= rounds <= 30: raise DomainError("Rounds must be between 1 and 30")
     
-    board = {p["player_id"]: p for p in store.leaderboard()}
-    if any(p not in board for p in player_ids): raise DomainError("Unknown player ID")
+    snapshot = store.snapshot()
+    
+    board = {p["player_id"]: p for p in store.board_from(snapshot, format)}
+    if any(p not in board or board[p]["archived"] for p in player_ids): raise DomainError("Unknown player ID")
     
     rng = random.Random(seed) # set seed
     
     ids = sorted(player_ids)
     rng.shuffle(ids)
     
-    ratings = {p: board[p]["end_rating"] for p in ids}
-    partners, opponents, games = Counter(), Counter(), Counter()
+    rating = lambda t: sum(board[p]['end_rating'] for p in t) / len(t)
+    params = snapshot['model']['parameters']; partners = Counter()
+    
+    opponents = Counter()
+    games = Counter()
+    last = set()
+    
     output = []
     
-    def team_rating(team): return sum(ratings[p] for p in team) / 2
-    
     def cost(a, b):
-        
-        balance = abs(team_rating(a) - team_rating(b)) / 100
-        repeat = .4 * (partners[tuple(sorted(a))] + partners[tuple(sorted(b))])
-        repeat += .05 * sum(opponents[tuple(sorted((p, q)))] for p in a for q in b)
-        spread = (max(ratings[p] for p in a + b) - min(ratings[p] for p in a + b)) / 400
-        return balance + repeat + (spread if mode == "matchmaking" else 0)
     
-    def record(a, b):
+        balance = abs(rating(a) - rating(b)) / 100
+        repeats = sum(partners[tuple(sorted(t))] for t in (a, b)) if format == 'doubles' else 0
+        opp = sum(opponents[tuple(sorted((p, q)))] for p in a for q in b)
+        spread = (max(board[p]['end_rating'] for p in a + b) - min(board[p]['end_rating'] for p in a + b)) / 400
         
-        partners[tuple(sorted(a))] += 1
-        partners[tuple(sorted(b))] += 1
+        return (repeats * 25 + opp * .3 + balance * .05 if mode == 'round-robin' else balance + repeats * .8 + opp * .1 + (spread if mode == 'matchmaking' else 0))
+    
+    def record(a, b, court):
+        
+        for t in (a, b):
+            if len(t) == 2: partners[tuple(sorted(t))] += 1
+            for p in t: games[p] += 1
         
         for p in a:
-            for q in b:
-                opponents[tuple(sorted((p, q)))] += 1
-                
-        for p in a + b: games[p] += 1
+            for q in b: opponents[tuple(sorted((p, q)))] += 1
         
-        return {"team1": list(a), "team2": list(b),
-                "team1_names": [board[p]["name"] for p in a],
-                "team2_names": [board[p]["name"] for p in b],
-                "team1_rating": team_rating(a), "team2_rating": team_rating(b),
-                "expected_team1": expected(team_rating(a), team_rating(b))}
+        return dict(match_id = 'fixture-' + str(uuid.uuid4()), court = court, format = format, team1 = list(a), team2 = list(b), team1_names = [board[p]['name'] for p in a], team2_names = [board[p]['name'] for p in b], team1_rating = rating(a), team2_rating = rating(b), expected_team1 = probability(rating(a), rating(b), params))
     
-    ## both modes may not be optimal
-    
-    # every player partners every other exactly once, always (n - 1) rounds
-    if mode == "round-robin":
+    if format == 'singles' and mode == 'round-robin':
         
-        if len(ids) % 4: raise DomainError("Complete partner round robin requires player count divisible by 4 - use balanced mode for byes")
+        ring = ids + ([None] if len(ids) % 2 else [])
+        fixtures = []
+        
+        for _ in range(len(ring) - 1):
+            
+            pairs = [(ring[i], ring[-i - 1]) for i in range(len(ring) // 2) if ring[i] and ring[-i - 1]]
+            fixtures.extend([pairs[i:i + courts] for i in range(0, len(pairs), courts)])
+            ring = [ring[0], ring[-1], *ring[1:-1]]
+        
+        for n in range(rounds):
+            
+            pairs = fixtures[n % len(fixtures)]; active = {p for pair in pairs for p in pair}
+            output.append(dict(round = n + 1, matches = [record((a,), (b,), i + 1) for i, (a, b) in enumerate(pairs)], byes = [p for p in ids if p not in active]))
+    
+    elif format == 'doubles' and mode == 'round-robin' and len(ids) % 4 == 0:
         
         ring = ids[:]
         
-        for number in range(len(ids) - 1):
-                
-            pairs = [tuple((ring[i], ring[- i - 1])) for i in range(len(ids) // 2)]
-            
-            # minimum cost pairing
+        while len(output) < rounds:
+        
+            pairs = [(ring[i], ring[-i - 1]) for i in range(len(ring) // 2)]
+        
             @lru_cache(None)
             def pair_up(remaining):
-                
+        
                 if not remaining: return 0, ()
+                
                 a = remaining[0]
                 options = []
                 
                 for b in remaining[1:]:
-                    rest = tuple(i for i in remaining if i not in (a, b))
-                    value, choices = pair_up(rest)
-                    options.append((value + cost(pairs[a], pairs[b]), ((a, b),) + choices))
-                    
+                    value, choices = pair_up(tuple(i for i in remaining if i not in (a, b)))
+                    options.append((cost(pairs[a], pairs[b]) + value, ((a, b),) + choices))
+                
                 return min(options)
-            
+        
             _, choices = pair_up(tuple(range(len(pairs))))
-            output.append({"round": number + 1, "matches": [record(pairs[a], pairs[b]) for a, b in choices], "byes": []})
+            
+            for offset in range(0, len(choices), courts):
+            
+                if len(output) >= rounds: break
+            
+                chunk = choices[offset:offset + courts]
+                played = {p for a, b in chunk for t in (pairs[a], pairs[b]) for p in t}
+            
+                output.append(dict(round = len(output) + 1, matches = [record(pairs[a], pairs[b], i + 1) for i, (a, b) in enumerate(chunk)], byes = [p for p in ids if p not in played]))
+            
             ring = [ring[0], ring[-1], *ring[1:-1]]
-    
-    # greedy heuristic favouring close team ratings and fewer repeated parnters/opponents
-    # matchmaking mode also favours players with similar individual ratings
-    else: 
+        
+        needed = (len(ids) - 1) * math.ceil((len(ids) // 4) / courts)
+        
+    else:
         
         for number in range(rounds):
-            
-            # select participants first (to guarantee game-count difference <= 1)
+        
             priority = {p: rng.random() for p in ids}
-            active = sorted(ids, key = lambda p: (games[p], priority[p]))[:len(ids) // 4 * 4]
-            remaining, matches = set(active), []
-            
+            active = sorted(ids, key = lambda p: (games[p], p in last, priority[p]))[:courts * size]
+            remaining = set(active); matches = []
+        
             while remaining:
+                candidates = []
+                if size == 2: candidates = [((a,), (b,)) for a, b in itertools.combinations(sorted(remaining), 2)]
                 
-                best = None
+                else:
+                    quartets = list(itertools.combinations(sorted(remaining), 4))
+                    if len(quartets) > 500: quartets = rng.sample(quartets, 500)
+                    for a, b, c, d in quartets: candidates.extend([((a, b), (c, d)), ((a, c), (b, d)), ((a, d), (b, c))])
                 
-                for quartet in itertools.combinations(sorted(remaining), 4):
-                    
-                    a, b, c, d = quartet
-                
-                    for t1, t2 in [((a, b), (c, d)), ((a, c),(b, d)), ((a, d),(b, c))]:
-                        
-                        candidate = (cost(t1, t2), t1, t2)
-                        if best is None or candidate < best: best = candidate
-                        
-                _, a, b = best # type: ignore
-                
-                
-                matches.append(record(a, b))
-                remaining.difference_update(a + b)
-                
-            output.append({"round": number+1, "matches": matches, "byes": [p for p in ids if p not in active]})
+                a, b = min(candidates, key = lambda t: (cost(*t), rng.random()))
+                matches.append(record(a, b, len(matches) + 1)); remaining.difference_update(a + b)
+            
+            output.append(dict(round = number + 1, matches = matches, byes = [p for p in ids if p not in active])); last = set(active)
+        
+    for r in output: r['bye_names'] = [board[p]['name'] for p in r['byes']]
     
-    return {"mode": mode, "seed": seed, "rounds": output,
-            "games_per_player": {p: games[p] for p in ids},
-            "partner_counts": [{"players": list(pair), "games": count} for pair, count in sorted(partners.items())],
-            "opponent_counts": [{"players": list(pair), "games": count} for pair, count in sorted(opponents.items())]}
-
-        
-        
-        
+    return dict(mode = mode, format = format, seed = seed, courts = courts, rounds = output, model_id = snapshot['model']['model_id'], run_id = snapshot['run_id'], generated_at = datetime.now(timezone.utc).isoformat(),
+                games_per_player = {p: games[p] for p in ids}, names = {p: board[p]['name'] for p in ids}, partner_coverage = dict(covered = len(partners), possible = len(ids) * (len(ids) - 1) // 2) if format == 'doubles' else None,
+                partner_counts = [dict(players = list(p), games = n) for p, n in partners.items()], opponent_counts = [dict(players = list(p), games = n) for p, n in opponents.items()])
