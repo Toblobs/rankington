@@ -355,7 +355,7 @@ function overview() {
   return head('', 'Overview Page', `A general view of the standings, as of ${selectedWeek() ? `Week of ${date(selectedWeek())}, ${selectedWeek().slice(0, 4)}.` : 'the selected week.'}`)
     + `<div class="metrics">${metric('Club leader', esc(leader?.name || '—'), leader ? `${fmt(leader.leaderboard_score, 1)} competition score` : 'No games in this format yet', 'players')}${metric('Biggest move', riser ? `<span class="positive">${signed(riser.delta)}</span>` : '—', riser ? `${esc(riser.name)} · skill Elo this week` : 'No games this week', 'models')}${metric('Matches played', ms.length, `${active.length} active players this week`, 'results')}${metric('Upsets', upsets.length, 'Lower-probability team won', 'predictions')}</div>`
     + chartPanel()
-    + `<div class="two-col"><div>${leaderboard()}</div><div>${panel('This week’s story', 'What changed on court.', `<div class="panel-body"><div class="story"><h3>${riser ? `${esc(riser.name)} makes the biggest gain` : 'A fresh start'}</h3><p>${riser ? `${riser.wins} wins from ${riser.games} games, against ${fmt(riser.expected_wins, 1)} expected wins. Skill rating ${signed(riser.delta)}.` : 'Publish a week to see the story behind the scores.'}</p></div><div class="story"><h3>${upsets.length ? 'The odds were there to be beaten' : 'Looking beyond the score'}</h3><p>${upsets.length ? `${upsets.length} of ${ms.length} matches went to the less-favoured team. Open the probability grid to see the individual results.` : 'Expected wins account for the strength of both teammates and opponents.'}</div>`)}${panel('Recent results', date(selectedWeek()), `<div class="panel-body">${ms.slice(-3).reverse().map(m => resultRow(m)).join('') || '<p>No results yet.</p>'}</div>`, `<a class="small" href="#results">View all</a>`)}</div></div>`;
+    + `<div class="two-col"><div>${leaderboard()}</div><div>${panel('This week’s story', 'What changed on court.', `<div class="panel-body"><div class="story"><h3>${riser ? `${esc(riser.name)} makes the biggest gain` : 'A fresh start'}</h3><p>${riser ? `${riser.wins} wins from ${riser.games} games, against ${fmt(riser.expected_wins, 1)} expected wins. Skill rating ${signed(riser.delta)}.` : 'Publish a week to see the story behind the scores.'}</p></div><div class="story"><h3>${upsets.length ? 'Upsets among upsets' : 'Looking beyond the score'}</h3><p>${upsets.length ? `${upsets.length} of ${ms.length} matches went to the less-favoured team. Open the probability grid to see the individual results.` : 'Expected wins account for the strength of both teammates and opponents.'}</div>`)}${panel('Recent results', date(selectedWeek()), `<div class="panel-body">${ms.slice(-3).reverse().map(m => resultRow(m)).join('') || '<p>No results yet.</p>'}</div>`, `<a class="small" href="#results">View all</a>`)}</div></div>`;
 }
 
 function players(pid) {
@@ -665,7 +665,7 @@ const actions = {
   },
   'preview-week': previewWeek,
   'cancel-week'() {
-    modal('Cancel this draft week?', `<p>The draft and its results will be retained privately. It will not affect ratings or attendance. You can reopen it before publishing a later week.</p><div class="form-actions">${btn('Cancel the week', 'confirm-cancel-week', 'danger')}${btn('Keep editing', 'close-dialog', 'quiet')}</div>`);
+    modal('Cancel this draft week?', `<p>The draft and its results will be retained privately.</p><div class="form-actions">${btn('Cancel the week', 'confirm-cancel-week', 'danger')}${btn('Keep editing', 'close-dialog', 'quiet')}</div>`);
   },
   async 'confirm-cancel-week'() {
     await api(`/drafts/${state.draft.week}/cancel`, { method: 'POST', auth: true, body: { revision: state.draft.revision } });
@@ -965,6 +965,6 @@ refresh().catch(error => {
   $('#status-dot').className = 'bad';
   $('#main').innerHTML = head('Connection needed', 'API is down.', 'The website loaded, but it could not retrieve published data.', '')
     + `<div class="callout error">${esc(error.message)}</div>`
-    + `<section class="panel">${empty('Check the API service', `Expected API: ${esc(API)}. This website needs Rankington API v2. Check FastAPI, the Cloudflare Tunnel route and CORS, then reload.`, '<button class="button primary" id="retry">Try again</button>')}</section>`;
+    + `<section class="panel">${empty('Check the API service', `Expected API: ${esc(API)}. The website is missing API connection, please contact support.`, '<button class="button primary" id="retry">Try again</button>')}</section>`;
   $('#retry').addEventListener('click', () => location.reload());
 });
